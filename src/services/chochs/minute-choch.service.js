@@ -1,6 +1,7 @@
 import MinuteCandle from "@/models/minute-candle.model";
 import MinuteChoch from "@/models/minute-choch.model";
 import TempMinuteChoch from "@/models/temp-minute-choch.model";
+import fetchFiveSecondCandles from "@/services/chochs/fetch-five-second-candles";
 
 
 //=======================================================================//
@@ -125,8 +126,23 @@ export async function chockDetector(candle, primary, secondary) {
 
                     if (minLowCandle.low > primary.break.low) {
 
-                        primary.min = primary.break;
-                        primary.breakMin = true;
+                        const breakMin = await getBearishMinBreak(
+                            primary.base,
+                            minLowCandle,
+                            primary.break.time
+                        );
+
+                        if (breakMin){
+
+                            primary.min = primary.break;
+                            primary.breakMin = true;
+
+                        } else {
+
+                            primary.min = minLowCandle;
+                            primary.bearishCh = primary.break;
+
+                        }
 
                     } else {
 
@@ -140,6 +156,22 @@ export async function chockDetector(candle, primary, secondary) {
                     primary.break = null;
 
                 }
+
+            }
+
+            if (primary.bearishCh !== null ) {
+
+
+                const choch = await createChochFromPrimary(primary);
+
+
+                await resetChoch(primary, "bullish");
+
+
+                await resetChoch(secondary, "");
+
+
+                return choch;
 
             }
 
@@ -201,8 +233,23 @@ export async function chockDetector(candle, primary, secondary) {
 
                         if (minLowCandle.low > secondary.break.low) {
 
-                            secondary.min = secondary.break;
-                            secondary.breakMin = true;
+                            const breakMin = await getBearishMinBreak(
+                                secondary.base,
+                                minLowCandle,
+                                secondary.break.time
+                            );
+
+                            if (breakMin){
+
+                                secondary.min = secondary.break;
+                                secondary.breakMin = true;
+
+                            } else {
+
+                                secondary.min = minLowCandle;
+                                secondary.bearishCh = secondary.break;
+
+                            }
 
                         } else {
 
@@ -224,17 +271,32 @@ export async function chockDetector(candle, primary, secondary) {
                 //                 Move Secondary To Primary                  //
                 //----------------------------------------------------------------//
 
-                if (secondary.base && secondary.break && secondary.min) {
+                if (secondary.min !== null) {
 
                     await resetChoch(primary, "bearish");
-
 
                     primary.base = secondary.base;
                     primary.break = secondary.break;
                     primary.min = secondary.min;
-
+                    primary.breakMin = secondary.breakMin
 
                     await resetChoch(secondary, "bearish");
+
+                }
+
+                if (secondary.bearishCh !== null ) {
+
+
+                    const choch = await createChochFromPrimary(secondary);
+
+
+                    await resetChoch(primary, "bullish");
+
+
+                    await resetChoch(secondary, "");
+
+
+                    return choch;
 
                 }
 
@@ -343,19 +405,25 @@ export async function chockDetector(candle, primary, secondary) {
 
             const maxHighCandle = await findMaxCandle(primary.base.index, primary.break.index);
 
-
             if (maxHighCandle) {
 
                 if (maxHighCandle.high > primary.base.high) {
 
-                    if (maxHighCandle.high < primary.break.high) {
+                    const breakMax = await getBullishMaxBreak(
+                        primary.base,
+                        maxHighCandle,
+                        primary.break.time
+                    );
 
-                        primary.max = primary.break;
+                    if (breakMax){
+
+                        primary.min = primary.break;
                         primary.breakMax = true;
 
                     } else {
 
                         primary.max = maxHighCandle;
+                        primary.bullishCh = primary.break;
 
                     }
 
@@ -365,6 +433,22 @@ export async function chockDetector(candle, primary, secondary) {
                     primary.break = null;
 
                 }
+
+            }
+
+            if (primary.bearishCh !== null ) {
+
+
+                const choch = await createChochFromPrimary(primary);
+
+
+                await resetChoch(primary, "bearish");
+
+
+                await resetChoch(secondary, "");
+
+
+                return choch;
 
             }
 
@@ -418,51 +502,47 @@ export async function chockDetector(candle, primary, secondary) {
 
             if (secondary.break !== null) {
 
-                const candles = await MinuteCandle
-                    .find({
-                        index: {
-                            $gt: secondary.base.index, $lt: secondary.break.index,
-                        },
-                    })
-                    .sort({index: 1})
-                    .lean();
+                const maxHighCandle = await findMaxCandle(
+                    secondary.base.index,
+                    secondary.break.index
+                );
 
+                if (maxHighCandle) {
 
-                let maxHighCandle = null;
+                    if (maxHighCandle.high > secondary.base.high) {
 
+                        if (maxHighCandle.high < secondary.break.high) {
 
-                for (const currentCandle of candles) {
+                            const breakMax = await getBullishMaxBreak(
+                                secondary.base,
+                                maxHighCandle,
+                                secondary.break.time
+                            );
 
-                    if (!maxHighCandle || currentCandle.high > maxHighCandle.high) {
+                            if (breakMax) {
 
-                        maxHighCandle = currentCandle;
+                                secondary.max = secondary.break;
+                                secondary.breakMax = true;
 
-                    }
+                            } else {
 
-                }
+                                secondary.max = maxHighCandle;
+                                secondary.bullishCh = secondary.break;
 
+                            }
 
-                //----------------------------------------------------------------//
-                //       Comparison Secondary Max vs Secondary Base High          //
-                //----------------------------------------------------------------//
+                        } else {
 
-                if (maxHighCandle && maxHighCandle.high > secondary.base.high) {
+                            secondary.max = maxHighCandle;
 
-                    if (maxHighCandle.high < secondary.break.high) {
-
-                        secondary.max = secondary.break;
-                        secondary.breakMax = true;
+                        }
 
                     } else {
 
-                        secondary.max = maxHighCandle;
+                        secondary.base = null;
+                        secondary.break = null;
 
                     }
-
-                } else {
-
-                    secondary.base = null;
-                    secondary.break = null;
 
                 }
 
@@ -471,7 +551,7 @@ export async function chockDetector(candle, primary, secondary) {
                 //                  Replace Secondary In Primary                //
                 //----------------------------------------------------------------//
 
-                if (secondary.base !== null && secondary.break !== null && secondary.max !== null) {
+                if (secondary.max !== null) {
 
                     await resetChoch(primary, "bullish");
 
@@ -479,63 +559,20 @@ export async function chockDetector(candle, primary, secondary) {
                     primary.base = secondary.base;
                     primary.break = secondary.break;
                     primary.max = secondary.max;
+                    primary.breakMax = secondary.breakMax;
 
 
                     await resetChoch(secondary, "bullish");
 
                 }
 
-
-            } else if (primary.max.high < candle.high) {
-
-                //----------------------------------------------------------------//
-                //                           Find CH                            //
-                //----------------------------------------------------------------//
-
-                primary.bullishCh = candle;
+                if (secondary.bullishCh !== null ) {
 
 
-                const candles = await MinuteCandle
-                    .find({
-                        index: {
-                            $gte: primary.break.index, $lte: candle.index,
-                        },
-                    })
-                    .sort({index: 1})
-                    .lean();
+                    const choch = await createChochFromPrimary(secondary);
 
 
-                let minLowCandle = null;
-
-
-                //----------------------------------------------------------------//
-                //                    Find Minimum Of Lows                      //
-                //----------------------------------------------------------------//
-
-                for (const currentCandle of candles) {
-
-                    if (!minLowCandle || currentCandle.low < minLowCandle.low) {
-
-                        minLowCandle = currentCandle;
-
-                    }
-
-                }
-
-
-                if (minLowCandle) {
-
-                    primary.min = minLowCandle;
-
-
-                    //----------------------------------------------------------------//
-                    //                       Create CHOCH                           //
-                    //----------------------------------------------------------------//
-
-                    const choch = await createChochFromPrimary(primary);
-
-
-                    await resetChoch(primary, "bearish");
+                    await resetChoch(primary, "bullish");
 
 
                     await resetChoch(secondary, "");
@@ -544,6 +581,32 @@ export async function chockDetector(candle, primary, secondary) {
                     return choch;
 
                 }
+
+
+            }
+
+            //----------------------------------------------------------------//
+            //                         Find bullish CH                        //
+            //----------------------------------------------------------------//
+
+            if (primary.max !== null && primary.bullishCh === null && primary.max.high < candle.high) {
+
+                primary.bullishCh = candle;
+
+
+                primary.min = await findMinCandle(primary.break.index, candle.index);
+
+
+                const choch = await createChochFromPrimary(primary);
+
+
+                await resetChoch(primary, "bearish");
+
+
+                await resetChoch(secondary, "");
+
+
+                return choch;
 
             }
 
@@ -592,13 +655,12 @@ async function findMinCandle(fromIndex, toIndex) {
 //                           FIND MAX CANDLE                             //
 //=======================================================================//
 
-async function findMaxCandle(fromIndex, toIndex, inclusiveStart = false) {
+async function findMaxCandle(fromIndex, toIndex) {
 
     const candles = await MinuteCandle
         .find({
             index: {
                 $gt: fromIndex, $lt: toIndex,
-                // [inclusiveStart ? "$gte" : "$gt"]: fromIndex, $lte: toIndex,
             },
         })
         .sort({index: 1})
@@ -717,10 +779,6 @@ async function createBullishSpecialChoch(candle, primary) {
 
 async function createChochFromPrimary(primary) {
 
-    // توی حالت special، هم bearishCh و هم bullishCh پر می‌شن (یکی قرضیه از
-    // آخرین CHOCH، یکی نقطه‌ی واقعیِ همین CHOCH). پس باید بر اساس primary.type
-    // (که در این لحظه هنوز به نوع فعلی اشاره می‌کنه، چون resetChoch بعداً
-    // صدا زده می‌شه) نقطه‌ی صحیح رو انتخاب کنیم، نه صرفاً هر کدوم که null نبود.
     const index = primary.type === "bearish"
         ? (primary.bearishCh?.index ?? primary.bullishCh?.index)
         : (primary.bullishCh?.index ?? primary.bearishCh?.index);
@@ -855,4 +913,55 @@ export async function getOrCreateTempChoch() {
     return {
         primary, secondary,
     };
+}
+
+
+async function getBearishMinBreak(base, min, time) {
+
+    const beginTime = time - 60;
+
+    const fiveSecondCandles = await fetchFiveSecondCandles({
+        countback: 0,
+        beginTime,
+    });
+
+    for (const candle of fiveSecondCandles) {
+
+        // اول min شکسته شده
+        if (candle.low <= min.low) {
+            return false;
+        }
+
+        // اول base شکسته شده
+        if (candle.high >= base.high) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+async function getBullishMaxBreak(base, max, time) {
+
+    const beginTime = time - 60;
+
+    const fiveSecondCandles = await fetchFiveSecondCandles({
+        countback: 0,
+        beginTime,
+    });
+
+    for (const candle of fiveSecondCandles) {
+
+        // اول max شکسته شده
+        if (candle.high >= max.high) {
+            return false;
+        }
+
+        // اول base شکسته شده
+        if (candle.low <= base.low) {
+            return true;
+        }
+    }
+
+    return false;
 }

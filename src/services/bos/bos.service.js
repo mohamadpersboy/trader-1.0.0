@@ -127,14 +127,6 @@ export async function detectBos(fromIndex = 0) {
             }
         );
 
-        // توجه: قبلاً اینجا اگه FVG یا OB ای پیدا می‌شد که هنوز use=false
-        // بود (یعنی هنوز "مصرف" نشده)، کل detectBos زودتر متوقف می‌شد
-        // (return). این باعث می‌شد با اولین BOS ای که FVG/OB تأییدنشده
-        // داشت، حلقه کاملاً قطع بشه و بقیه‌ی کندل‌ها اصلاً بررسی نشن - که
-        // دقیقاً همون چیزیه که باعث می‌شد به‌جای ~۵۰ تا BOS فقط ۴-۶ تا پیدا
-        // بشه. الان FVG/OB هر BOS محاسبه و ذخیره می‌شه، ولی حلقه متوقف
-        // نمی‌شه و به بررسی بقیه‌ی کندل‌ها ادامه می‌ده.
-
     }
 
     return {
@@ -991,15 +983,12 @@ async function resetBOS(bos, type) {
 }
 
 
-async function isLastChochSameAsBosType(bos) {
-
-    const { startTime, endTime, type } = bos;
+async function isLastChochSameAsBosType(type , endTime) {
 
     const result = await QuarterChoch.aggregate([
         {
             $project: {
                 type: 1,
-
                 chochs: [
                     "$bearishCh",
                     "$bullishCh",
@@ -1014,7 +1003,6 @@ async function isLastChochSameAsBosType(bos) {
         {
             $match: {
                 "chochs.time": {
-                    $gt: startTime,
                     $lt: endTime,
                 },
             },
